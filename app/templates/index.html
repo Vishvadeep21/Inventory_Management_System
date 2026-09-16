@@ -1,0 +1,858 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_name }} — Inventory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- Optional PIN lock (Settings) -->
+  <div class="lock-screen" id="lockScreen" hidden>
+    <div class="lock-card card">
+      <div class="brand-mark" aria-hidden="true">PA</div>
+      <h1>{{ app_name }}</h1>
+      <p>Enter access PIN to continue</p>
+      <input id="lockPin" type="password" inputmode="numeric" maxlength="12" placeholder="PIN" autocomplete="off" />
+      <button type="button" class="btn btn-primary" id="btnUnlock">Unlock</button>
+      <p class="form-msg err" id="lockMsg" hidden></p>
+    </div>
+  </div>
+
+  <div class="layout" id="appLayout">
+    <!-- Left sidebar -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true">PA</div>
+        <div>
+          <strong>{{ app_name }}</strong>
+          <span>Factory inventory</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" aria-label="Main">
+        <button type="button" class="nav-item active" data-page="dashboard">
+          <span class="nav-icon">◆</span>
+          <span>Dashboard</span>
+        </button>
+        <button type="button" class="nav-item" data-page="stock-in">
+          <span class="nav-icon">↓</span>
+          <span>Stock In</span>
+        </button>
+        <button type="button" class="nav-item" data-page="sales">
+          <span class="nav-icon">↑</span>
+          <span>Record Sales</span>
+        </button>
+        <button type="button" class="nav-item" data-page="notifications">
+          <span class="nav-icon">!</span>
+          <span>Notifications</span>
+          <span class="nav-badge" id="navLowBadge">0</span>
+        </button>
+        <button type="button" class="nav-item" data-page="catalogue">
+          <span class="nav-icon">≡</span>
+          <span>Product Catalogue</span>
+        </button>
+        <button type="button" class="nav-item" data-page="tools">
+          <span class="nav-icon">▣</span>
+          <span>Tools &amp; Reports</span>
+        </button>
+        <button type="button" class="nav-item" data-page="settings">
+          <span class="nav-icon">⚙</span>
+          <span>Settings</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <span class="badge badge-soft" id="connectionBadge">Connecting…</span>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnLockNow" hidden>Lock</button>
+        <span class="version">v{{ version }}</span>
+      </div>
+    </aside>
+
+    <!-- Main -->
+    <div class="main">
+      <header class="topbar mobile-only">
+        <button type="button" class="btn btn-ghost btn-sm" id="btnMenu" aria-label="Menu">Menu</button>
+        <strong>{{ app_name }}</strong>
+        <span class="badge badge-soft" id="connectionBadgeMobile">…</span>
+      </header>
+
+      <!-- Global barcode / product search -->
+      <section class="global-search card" id="globalSearchBar">
+        <label class="sr-only" for="globalSearch">Search barcode or article</label>
+        <input
+          id="globalSearch"
+          type="search"
+          placeholder="Quick search barcode or article… (Enter)"
+          autocomplete="off"
+          enterkeyhint="search"
+        />
+        <div class="global-search-results" id="globalSearchResults" hidden></div>
+      </section>
+
+      <!-- Common stats (hidden on Dashboard) -->
+      <section class="stats-grid" id="commonStats" aria-label="Summary">
+        <article class="stat-card">
+          <span class="stat-label">Total SKUs</span>
+          <strong class="stat-value" id="statSkus">—</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Pairs in stock</span>
+          <strong class="stat-value" id="statStock">—</strong>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Stock value (MRP)</span>
+          <strong class="stat-value" id="statValue">—</strong>
+        </article>
+        <article class="stat-card stat-card-alert">
+          <span class="stat-label">Low stock</span>
+          <strong class="stat-value" id="statLow">—</strong>
+        </article>
+      </section>
+
+      <!-- PAGE: Dashboard -->
+      <section class="page active" id="page-dashboard" data-page="dashboard">
+        <div class="page-head dash-head-row">
+          <div>
+            <h1>Dashboard</h1>
+            <p id="dashDateLabel">Sales &amp; factory analysis</p>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshDash">Refresh</button>
+        </div>
+
+        <div class="dash-grid">
+          <article class="stat-card">
+            <span class="stat-label">Stock in today</span>
+            <strong class="stat-value" id="dashInPairs">—</strong>
+            <span class="stat-sub" id="dashInMoves">—</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Sales today</span>
+            <strong class="stat-value" id="dashSalePairs">—</strong>
+            <span class="stat-sub" id="dashSaleValue">—</span>
+          </article>
+          <article class="stat-card stat-card-alert">
+            <span class="stat-label">Low stock</span>
+            <strong class="stat-value" id="dashLow">—</strong>
+            <span class="stat-sub">Below threshold</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">All-time sales</span>
+            <strong class="stat-value" id="dashAllSales">—</strong>
+            <span class="stat-sub" id="dashAllValue">—</span>
+          </article>
+        </div>
+
+        <!-- Sales graphs -->
+        <div class="charts-grid">
+          <div class="card chart-card">
+            <div class="table-header">
+              <h2>Top selling articles</h2>
+              <span class="muted" id="topArticleHint">By pairs sold</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="chartTopArticles" height="220"></canvas>
+            </div>
+            <p class="chart-empty muted" id="emptyTopArticles" hidden>No sales recorded yet.</p>
+          </div>
+
+          <div class="card chart-card">
+            <div class="table-header">
+              <h2>Weekly sales</h2>
+              <span class="muted">Last 12 weeks</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="chartWeekly" height="220"></canvas>
+            </div>
+            <p class="chart-empty muted" id="emptyWeekly" hidden>No weekly sales data yet.</p>
+          </div>
+
+          <div class="card chart-card">
+            <div class="table-header">
+              <h2>Monthly sales</h2>
+              <span class="muted">Last 12 months</span>
+            </div>
+            <div class="chart-wrap">
+              <canvas id="chartMonthly" height="220"></canvas>
+            </div>
+            <p class="chart-empty muted" id="emptyMonthly" hidden>No monthly sales data yet.</p>
+          </div>
+
+          <div class="card chart-card">
+            <div class="table-header">
+              <h2>Sales by colour</h2>
+              <span class="muted">Pairs sold</span>
+            </div>
+            <div class="chart-wrap chart-wrap-donut">
+              <canvas id="chartColours" height="220"></canvas>
+            </div>
+            <p class="chart-empty muted" id="emptyColours" hidden>No colour sales data yet.</p>
+          </div>
+        </div>
+
+        <div class="dash-columns">
+          <div class="card table-card">
+            <div class="table-header">
+              <h2>Top articles (detail)</h2>
+            </div>
+            <div class="table-scroll">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Article</th>
+                    <th>Series</th>
+                    <th>Pairs</th>
+                    <th>Value (MRP)</th>
+                  </tr>
+                </thead>
+                <tbody id="topArticlesBody">
+                  <tr class="empty-row"><td colspan="5">Loading…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card alert-page">
+            <div class="alert-page-head">
+              <div>
+                <strong>Needs attention</strong>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" data-page-jump="notifications">All alerts</button>
+            </div>
+            <div id="dashLowList" class="low-stock-list">
+              <p class="muted">Loading…</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE: Stock In -->
+      <section class="page" id="page-stock-in" data-page="stock-in" hidden>
+        <div class="page-head">
+          <h1>Stock In</h1>
+          <p>Factory production received into inventory.</p>
+        </div>
+
+        <form class="card action-card" id="formStockIn" autocomplete="off">
+          <div class="form-grid">
+            <label class="full">
+              <span>Barcode *</span>
+              <div class="barcode-scan-row">
+                <input
+                  name="barcode"
+                  id="inBarcode"
+                  class="barcode-input"
+                  required
+                  placeholder="Click Scan, then scan with scanner"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="button" class="btn btn-scan" id="btnScanIn">Scan barcode</button>
+              </div>
+              <span class="scan-hint" id="inScanHint">Click Scan, then pull the scanner trigger.</span>
+            </label>
+            <label>
+              <span>Quantity *</span>
+              <input name="quantity" id="inQty" type="number" min="1" value="1" required />
+            </label>
+            <label>
+              <span>Date *</span>
+              <input name="movement_date" id="inDate" type="date" required />
+            </label>
+          </div>
+          <div id="inPreview" class="sku-preview muted">Scan or enter a barcode to preview SKU</div>
+          <button type="submit" class="btn btn-primary">Add stock</button>
+          <p class="form-msg" id="inMsg" hidden></p>
+        </form>
+
+        <!-- Size-run stock in -->
+        <div class="card action-card tools-wide" id="sizeRunCard">
+          <div class="action-card-head">
+            <h2>Size-run stock in</h2>
+            <span class="tag tag-in">Production</span>
+          </div>
+          <p class="action-desc">
+            Add factory production for a full size run — one article + colour, qty per size.
+          </p>
+          <div class="form-grid">
+            <label>
+              <span>Article *</span>
+              <select id="runArticle"><option value="">Select article…</option></select>
+            </label>
+            <label>
+              <span>Colour *</span>
+              <select id="runColour"><option value="">Select colour…</option></select>
+            </label>
+            <label>
+              <span>Date *</span>
+              <input id="runDate" type="date" required />
+            </label>
+            <label>
+              <span>Same qty all sizes</span>
+              <input id="runUniform" type="number" min="0" placeholder="e.g. 5" />
+            </label>
+          </div>
+          <div class="size-run-grid" id="runSizeGrid">
+            <p class="muted">Select article and colour to enter quantities per size.</p>
+          </div>
+          <div class="toolbar-actions add-article-actions">
+            <button type="button" class="btn btn-primary" id="btnSizeRunIn">Stock in size run</button>
+            <button type="button" class="btn btn-ghost" id="btnFillUniform">Apply same qty to all</button>
+          </div>
+          <p class="form-msg" id="runMsg" hidden></p>
+        </div>
+
+        <div class="card table-card compact-history">
+          <div class="table-header">
+            <h2>Recent stock in</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshInHist">Refresh</button>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Barcode</th>
+                  <th>Article</th>
+                  <th>Qty</th>
+                  <th>Stock</th>
+                </tr>
+              </thead>
+              <tbody id="inHistoryBody">
+                <tr class="empty-row"><td colspan="5">No stock-in yet</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE: Record Sales -->
+      <section class="page" id="page-sales" data-page="sales" hidden>
+        <div class="page-head">
+          <h1>Record Sales</h1>
+          <p>Reduce stock when pairs are sold.</p>
+        </div>
+
+        <form class="card action-card" id="formSale" autocomplete="off">
+          <div class="form-grid">
+            <label class="full">
+              <span>Barcode *</span>
+              <div class="barcode-scan-row">
+                <input
+                  name="barcode"
+                  id="saleBarcode"
+                  class="barcode-input"
+                  required
+                  placeholder="Click Scan, then scan with scanner"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button type="button" class="btn btn-scan" id="btnScanSale">Scan barcode</button>
+              </div>
+              <span class="scan-hint" id="saleScanHint">Click Scan, then pull the scanner trigger.</span>
+            </label>
+            <label>
+              <span>Quantity *</span>
+              <input name="quantity" id="saleQty" type="number" min="1" value="1" required />
+            </label>
+            <label>
+              <span>Date *</span>
+              <input name="movement_date" id="saleDate" type="date" required />
+            </label>
+          </div>
+          <div id="salePreview" class="sku-preview muted">Scan or enter a barcode to preview SKU</div>
+          <button type="submit" class="btn btn-danger">Record sale</button>
+          <p class="form-msg" id="saleMsg" hidden></p>
+        </form>
+
+        <!-- Sales return -->
+        <form class="card action-card" id="formReturn" autocomplete="off">
+          <div class="action-card-head">
+            <h2>Sales return</h2>
+            <span class="tag tag-in">Stock back</span>
+          </div>
+          <p class="action-desc">Customer / shop return — pairs go back into inventory.</p>
+          <div class="form-grid">
+            <label class="full">
+              <span>Barcode *</span>
+              <div class="barcode-scan-row">
+                <input id="retBarcode" class="barcode-input" required placeholder="Scan barcode" autocomplete="off" spellcheck="false" />
+                <button type="button" class="btn btn-scan" id="btnScanRet">Scan barcode</button>
+              </div>
+            </label>
+            <label>
+              <span>Quantity *</span>
+              <input id="retQty" type="number" min="1" value="1" required />
+            </label>
+            <label>
+              <span>Date *</span>
+              <input id="retDate" type="date" required />
+            </label>
+            <label class="full">
+              <span>Note</span>
+              <input id="retNote" placeholder="Optional reason" />
+            </label>
+          </div>
+          <div id="retPreview" class="sku-preview muted">Scan or enter a barcode</div>
+          <button type="submit" class="btn btn-primary">Record return</button>
+          <p class="form-msg" id="retMsg" hidden></p>
+        </form>
+
+        <div class="card table-card compact-history">
+          <div class="table-header">
+            <h2>Recent sales</h2>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshSaleHist">Refresh</button>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Barcode</th>
+                  <th>Article</th>
+                  <th>Qty</th>
+                  <th>Stock</th>
+                </tr>
+              </thead>
+              <tbody id="saleHistoryBody">
+                <tr class="empty-row"><td colspan="5">No sales yet</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE: Notifications -->
+      <section class="page" id="page-notifications" data-page="notifications" hidden>
+        <div class="page-head">
+          <h1>Notifications</h1>
+          <p>Low stock alerts — stock below 3 pairs (still available).</p>
+        </div>
+
+        <div class="card alert-page">
+          <div class="alert-page-head">
+            <div>
+              <strong>Low stock</strong>
+              <span class="badge badge-warn" id="lowStockBadge">0</span>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshLow">Refresh</button>
+          </div>
+          <div id="lowStockList" class="low-stock-list">
+            <p class="muted">Loading alerts…</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE: Product Catalogue -->
+      <section class="page" id="page-catalogue" data-page="catalogue" hidden>
+        <div class="page-head">
+          <h1>Product Catalogue</h1>
+          <p>Browse SKUs, add new articles, export Excel for barcode software.</p>
+        </div>
+
+        <!-- Add article -->
+        <form class="card action-card" id="formAddArticle" autocomplete="off">
+          <div class="action-card-head">
+            <h2>Add article</h2>
+            <span class="tag tag-in">Auto barcodes</span>
+          </div>
+          <p class="action-desc">
+            Pick from suggestions or type any new leather / colour name.
+            Barcodes are generated for each colour × size.
+          </p>
+          <div class="form-grid">
+            <label>
+              <span>Article *</span>
+              <input id="newArticle" required placeholder="e.g. A-72 or K-12" />
+            </label>
+            <label>
+              <span>Leather * (select or type new)</span>
+              <input
+                id="newLeather"
+                required
+                list="leatherList"
+                placeholder="Pick or type e.g. NUBUCK / PATINA"
+              />
+              <datalist id="leatherList">
+                <option value="SYNTHETIC"></option>
+                <option value="NUBUCK"></option>
+                <option value="MILLED"></option>
+                <option value="CRUST"></option>
+              </datalist>
+            </label>
+            <label>
+              <span>MRP (₹) *</span>
+              <input id="newMrp" type="number" min="1" required placeholder="2799" />
+            </label>
+            <label>
+              <span>Date *</span>
+              <input id="newArticleDate" type="date" required />
+            </label>
+            <label class="full">
+              <span>Colours * (tick options and/or type new)</span>
+              <div class="chip-row" id="colourChips">
+                <label class="chip"><input type="checkbox" value="BLACK" checked /> BLACK</label>
+                <label class="chip"><input type="checkbox" value="TAN" checked /> TAN</label>
+                <label class="chip"><input type="checkbox" value="BROWN" checked /> BROWN</label>
+                <label class="chip"><input type="checkbox" value="CHIKU" /> CHIKU</label>
+              </div>
+              <div class="custom-colour-row">
+                <input
+                  id="customColours"
+                  list="colourList"
+                  placeholder="Type new colour(s), comma-separated — e.g. NAVY, OLIVE"
+                />
+                <button type="button" class="btn btn-ghost btn-sm" id="btnAddCustomColour">
+                  Add colour
+                </button>
+              </div>
+              <datalist id="colourList">
+                <option value="BLACK"></option>
+                <option value="TAN"></option>
+                <option value="BROWN"></option>
+                <option value="CHIKU"></option>
+              </datalist>
+              <span class="field-hint" id="customColourHint">
+                Custom colours appear as chips above (click again to remove).
+              </span>
+            </label>
+            <label class="full">
+              <span>Sizes</span>
+              <div class="chip-row" id="sizeChips">
+                <label class="chip"><input type="checkbox" value="6" checked /> 6</label>
+                <label class="chip"><input type="checkbox" value="7" checked /> 7</label>
+                <label class="chip"><input type="checkbox" value="8" checked /> 8</label>
+                <label class="chip"><input type="checkbox" value="9" checked /> 9</label>
+                <label class="chip"><input type="checkbox" value="10" checked /> 10</label>
+                <label class="chip"><input type="checkbox" value="11" checked /> 11</label>
+              </div>
+            </label>
+          </div>
+          <div class="toolbar-actions add-article-actions">
+            <button type="submit" class="btn btn-primary">Generate barcodes &amp; add</button>
+            <a class="btn btn-ghost" id="btnExportFullExcel" href="/api/export/excel">
+              Download full Excel
+            </a>
+          </div>
+          <p class="form-msg" id="addMsg" hidden></p>
+
+          <!-- After create: download only this new article -->
+          <div class="article-export-bar" id="articleExportBar" hidden>
+            <div>
+              <p class="export-title" id="articleExportText">Article created.</p>
+              <p class="field-hint" style="margin:0.2rem 0 0">
+                Excel contains only this article’s barcodes (for printing).
+              </p>
+            </div>
+            <a class="btn btn-primary" id="btnExportArticleExcel" href="#">
+              Download new article Excel only
+            </a>
+          </div>
+
+          <!-- Always available: pick any article and export only that one -->
+          <div class="article-export-picker card-inner">
+            <strong>Download Excel for one article only</strong>
+            <p class="field-hint" style="margin:0.25rem 0 0.55rem">
+              Choose an article (including one you just added) and download only its SKUs.
+            </p>
+            <div class="custom-colour-row">
+              <select id="exportArticleSelect">
+                <option value="">Select article…</option>
+              </select>
+              <button type="button" class="btn btn-ghost" id="btnExportOneArticle" disabled>
+                Download article Excel
+              </button>
+            </div>
+          </div>
+        </form>
+
+        <!-- Filters + table -->
+        <section class="toolbar card">
+          <div class="search-wrap">
+            <input id="searchInput" type="search" placeholder="Search barcode, article, colour…" autocomplete="off" />
+          </div>
+          <div class="filters">
+            <label><span>Series</span><select id="filterSeries"><option value="">All</option></select></label>
+            <label><span>Article</span><select id="filterArticle"><option value="">All</option></select></label>
+            <label><span>Colour</span><select id="filterColour"><option value="">All</option></select></label>
+            <label><span>Size</span><select id="filterSize"><option value="">All</option></select></label>
+            <label><span>Leather</span><select id="filterLeather"><option value="">All</option></select></label>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" class="btn btn-ghost" id="btnClear">Clear</button>
+            <button type="button" class="btn btn-primary" id="btnRefresh">Refresh</button>
+          </div>
+        </section>
+
+        <section class="card table-card">
+          <div class="table-header">
+            <p id="resultSummary">Loading products…</p>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table" id="productsTable">
+              <thead>
+                <tr>
+                  <th>Barcode</th>
+                  <th>Article</th>
+                  <th>Colour</th>
+                  <th>Size</th>
+                  <th>MRP</th>
+                  <th>Leather</th>
+                  <th>Stock</th>
+                  <th>Series</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="productsBody">
+                <tr class="empty-row"><td colspan="9">Loading…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="mobile-list" id="mobileList"></div>
+          <div class="pagination">
+            <button type="button" class="btn btn-ghost" id="btnPrev" disabled>Previous</button>
+            <span id="pageInfo">Page 1</span>
+            <button type="button" class="btn btn-ghost" id="btnNext" disabled>Next</button>
+          </div>
+        </section>
+      </section>
+
+      <!-- PAGE: Tools & Reports -->
+      <section class="page" id="page-tools" data-page="tools" hidden>
+        <div class="page-head">
+          <h1>Tools &amp; Reports</h1>
+          <p>Size matrix, stock adjustments, sales reports, and barcode labels.</p>
+        </div>
+
+        <!-- Size matrix -->
+        <div class="card action-card tools-wide">
+          <div class="action-card-head">
+            <h2>Size stock matrix</h2>
+            <span class="tag tag-in">Article view</span>
+          </div>
+          <p class="action-desc">See all colours × sizes for one article (factory size-run view).</p>
+          <div class="custom-colour-row">
+            <select id="matrixArticle">
+              <option value="">Select article…</option>
+            </select>
+            <button type="button" class="btn btn-primary" id="btnLoadMatrix">Show matrix</button>
+          </div>
+          <p class="muted" id="matrixMeta" style="margin:0.65rem 0 0"></p>
+          <div class="table-scroll matrix-scroll" style="margin-top:0.75rem">
+            <table class="data-table matrix-table" id="matrixTable">
+              <thead id="matrixHead"></thead>
+              <tbody id="matrixBody">
+                <tr class="empty-row"><td>Select an article to view stock by size.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Stock adjustment -->
+        <form class="card action-card" id="formAdjust" autocomplete="off">
+          <div class="action-card-head">
+            <h2>Stock adjustment</h2>
+            <span class="tag tag-out">Damage / found</span>
+          </div>
+          <p class="action-desc">Correct stock for damage, missing pairs, or found stock (not a sale).</p>
+          <div class="form-grid">
+            <label class="full">
+              <span>Barcode *</span>
+              <div class="barcode-scan-row">
+                <input id="adjBarcode" class="barcode-input" required placeholder="Scan or type barcode" autocomplete="off" spellcheck="false" />
+                <button type="button" class="btn btn-scan" id="btnScanAdj">Scan barcode</button>
+              </div>
+            </label>
+            <label>
+              <span>Direction *</span>
+              <select id="adjDirection">
+                <option value="out">Out (damage / missing)</option>
+                <option value="in">In (found / recount +)</option>
+              </select>
+            </label>
+            <label>
+              <span>Quantity *</span>
+              <input id="adjQty" type="number" min="1" value="1" required />
+            </label>
+            <label>
+              <span>Date *</span>
+              <input id="adjDate" type="date" required />
+            </label>
+            <label class="full">
+              <span>Note</span>
+              <input id="adjNote" placeholder="e.g. Damaged sole / stock count fix" />
+            </label>
+          </div>
+          <div id="adjPreview" class="sku-preview muted">Scan or enter a barcode</div>
+          <button type="submit" class="btn btn-danger">Apply adjustment</button>
+          <p class="form-msg" id="adjMsg" hidden></p>
+        </form>
+
+        <!-- Sales report -->
+        <div class="card action-card">
+          <div class="action-card-head">
+            <h2>Sales report (Excel)</h2>
+          </div>
+          <p class="action-desc">Download all sales in a date range — line items + totals by article.</p>
+          <div class="form-grid">
+            <label>
+              <span>From</span>
+              <input id="reportFrom" type="date" required />
+            </label>
+            <label>
+              <span>To</span>
+              <input id="reportTo" type="date" required />
+            </label>
+          </div>
+          <div class="toolbar-actions add-article-actions" style="margin-top:0.5rem">
+            <button type="button" class="btn btn-primary" id="btnSalesReport">Download sales Excel</button>
+          </div>
+        </div>
+
+        <!-- Barcode labels (A4 + real barcodes) -->
+        <div class="card action-card tools-wide">
+          <div class="action-card-head">
+            <h2>Print barcode labels (A4)</h2>
+            <span class="tag tag-in">CODE128</span>
+          </div>
+          <p class="action-desc">
+            Generate scannable barcodes on A4 sheets. Filter by article, colour and size.
+          </p>
+          <div class="form-grid">
+            <label>
+              <span>Article *</span>
+              <select id="labelArticle">
+                <option value="">Select article…</option>
+              </select>
+            </label>
+            <label>
+              <span>Colour</span>
+              <select id="labelColour">
+                <option value="">All colours</option>
+              </select>
+            </label>
+            <label>
+              <span>Size</span>
+              <select id="labelSize">
+                <option value="">All sizes</option>
+              </select>
+            </label>
+            <label>
+              <span>Copies each</span>
+              <input id="labelCopies" type="number" min="1" max="20" value="1" />
+            </label>
+          </div>
+          <p class="field-hint" id="labelHint">Select an article to load colours and sizes.</p>
+          <div class="toolbar-actions add-article-actions" style="margin-top:0.5rem">
+            <button type="button" class="btn btn-primary" id="btnPrintLabels">
+              Preview &amp; print A4 barcodes
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE: Settings -->
+      <section class="page" id="page-settings" data-page="settings" hidden>
+        <div class="page-head">
+          <h1>Settings</h1>
+          <p>Alerts, access lock, and backups for Peiro Atelier.</p>
+        </div>
+
+        <form class="card action-card" id="formSettings" autocomplete="off">
+          <div class="action-card-head">
+            <h2>Inventory alerts</h2>
+          </div>
+          <div class="form-grid">
+            <label>
+              <span>Low stock threshold</span>
+              <input id="setThreshold" type="number" min="1" max="100" value="3" required />
+            </label>
+          </div>
+          <p class="field-hint">Alert when stock is greater than 0 and below this number (default 3).</p>
+
+          <div class="action-card-head" style="margin-top:0.5rem">
+            <h2>Access lock (optional)</h2>
+          </div>
+          <p class="action-desc">Protect the app on shared PCs with a simple PIN. Leave off for open factory use.</p>
+          <div class="form-grid">
+            <label class="full chip" style="text-transform:none;letter-spacing:0;font-size:0.9rem">
+              <input type="checkbox" id="setLockEnabled" /> Enable PIN lock
+            </label>
+            <label>
+              <span>New PIN</span>
+              <input id="setPin" type="password" inputmode="numeric" maxlength="12" placeholder="e.g. 1234" />
+            </label>
+            <label>
+              <span>Confirm PIN</span>
+              <input id="setPin2" type="password" inputmode="numeric" maxlength="12" placeholder="Repeat PIN" />
+            </label>
+          </div>
+          <p class="field-hint" id="pinStatus">PIN lock is currently off.</p>
+
+          <div class="toolbar-actions add-article-actions">
+            <button type="submit" class="btn btn-primary">Save settings</button>
+            <button type="button" class="btn btn-ghost" id="btnClearPin">Turn off lock</button>
+          </div>
+          <p class="form-msg" id="settingsMsg" hidden></p>
+        </form>
+
+        <div class="card action-card">
+          <div class="action-card-head">
+            <h2>Backup</h2>
+          </div>
+          <p class="action-desc">
+            Download a full copy of your inventory database, or the full barcode Excel file.
+            Store backups on the owner PC or an external drive.
+          </p>
+          <div class="toolbar-actions add-article-actions">
+            <a class="btn btn-primary" href="/api/backup/database">Download database backup</a>
+            <a class="btn btn-ghost" href="/api/export/excel">Download full Excel</a>
+          </div>
+        </div>
+      </section>
+
+      <footer class="footer">
+        <p>Peiro Atelier · Shared factory inventory · Milestone 6</p>
+      </footer>
+    </div>
+  </div>
+
+  <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+  <div id="toast" class="toast" hidden role="status"></div>
+
+  <!-- Edit SKU modal -->
+  <div class="modal-backdrop" id="editModal" hidden>
+    <div class="modal card" role="dialog" aria-labelledby="editModalTitle">
+      <div class="action-card-head">
+        <h2 id="editModalTitle">Edit SKU</h2>
+        <button type="button" class="btn btn-ghost btn-sm" id="btnCloseEdit">Close</button>
+      </div>
+      <p class="muted" id="editBarcodeLabel">—</p>
+      <div class="form-grid">
+        <label>
+          <span>MRP (₹)</span>
+          <input id="editMrp" type="number" min="1" />
+        </label>
+        <label>
+          <span>Leather</span>
+          <input id="editLeather" list="leatherList" />
+        </label>
+        <label class="full chip" style="text-transform:none;letter-spacing:0;font-size:0.88rem">
+          <input type="checkbox" id="editApplyArticle" />
+          Apply this MRP to entire article
+        </label>
+      </div>
+      <div class="toolbar-actions add-article-actions">
+        <button type="button" class="btn btn-primary" id="btnSaveEdit">Save</button>
+      </div>
+      <p class="form-msg" id="editMsg" hidden></p>
+    </div>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ app_name }} — Barcode Labels (A4)</title>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+  <style>
+    /* A4 print layout — 210mm × 297mm */
+    @page {
+      size: A4 portrait;
+      margin: 8mm;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Inter, "Segoe UI", system-ui, sans-serif;
+      background: #e8e8e8;
+      color: #111;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      align-items: center;
+      padding: 0.75rem 1rem;
+      background: #111;
+      color: #f2f2f2;
+    }
+    .toolbar h1 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+      flex: 1;
+      min-width: 12rem;
+    }
+    .toolbar .meta { color: #a3a3a3; font-size: 0.85rem; }
+    .toolbar button {
+      padding: 0.45rem 0.95rem;
+      border: 1px solid #444;
+      background: #f5f5f5;
+      color: #111;
+      border-radius: 999px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+    .toolbar button.ghost {
+      background: transparent;
+      color: #e5e5e5;
+      border-color: #555;
+    }
+
+    .sheet-wrap {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* One physical A4 page */
+    .a4-page {
+      width: 210mm;
+      min-height: 297mm;
+      background: #fff;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.18);
+      padding: 8mm;
+      display: grid;
+      /* 3 columns × ~8 rows ≈ 24 labels / A4 */
+      grid-template-columns: repeat(3, 1fr);
+      grid-auto-rows: 33.5mm;
+      gap: 2.5mm 3mm;
+      page-break-after: always;
+      break-after: page;
+    }
+    .a4-page:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+
+    .label {
+      border: 0.4pt solid #222;
+      border-radius: 2mm;
+      padding: 1.5mm 2mm 1mm;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      overflow: hidden;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
+
+    .label .brand {
+      font-size: 6.5pt;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #444;
+      font-weight: 600;
+      line-height: 1.1;
+    }
+
+    .label svg.barcode {
+      max-width: 100%;
+      height: 14mm;
+      margin: 0.8mm 0 0.4mm;
+    }
+
+    .label .code-text {
+      font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+      font-size: 8pt;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      line-height: 1.15;
+    }
+
+    .label .line {
+      font-size: 7pt;
+      color: #222;
+      line-height: 1.2;
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .label .mrp {
+      font-size: 8pt;
+      font-weight: 700;
+      margin-top: 0.3mm;
+    }
+
+    .empty {
+      width: 210mm;
+      background: #fff;
+      padding: 3rem;
+      text-align: center;
+      color: #666;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.12);
+    }
+
+    @media print {
+      body { background: #fff; }
+      .toolbar { display: none !important; }
+      .sheet-wrap { padding: 0; }
+      .a4-page {
+        box-shadow: none;
+        width: 100%;
+        min-height: auto;
+        height: auto;
+        margin: 0;
+        padding: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <h1>Peiro Atelier · A4 barcode labels</h1>
+    <span class="meta" id="countMeta">Loading…</span>
+    <button type="button" class="ghost" onclick="window.close()">Close</button>
+    <button type="button" onclick="window.print()">Print A4</button>
+  </div>
+
+  <div class="sheet-wrap" id="sheets">
+    <p class="empty">Loading labels…</p>
+  </div>
+
+  <script>
+    const LABELS_PER_PAGE = 24; // 3 × 8 on A4
+
+    function inr(n) {
+      return new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        maximumFractionDigits: 0,
+      }).format(n || 0);
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function chunk(arr, size) {
+      const out = [];
+      for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+      return out;
+    }
+
+    function labelHtml(p, idx) {
+      return `
+        <article class="label">
+          <div class="brand">Peiro Atelier</div>
+          <svg class="barcode" id="bc-${idx}"></svg>
+          <div class="code-text">${escapeHtml(p.barcode)}</div>
+          <div class="line">${escapeHtml(p.article)} · ${escapeHtml(p.colour)} · Sz ${p.size}</div>
+          <div class="line">${escapeHtml(p.leather)}</div>
+          <div class="mrp">${inr(p.mrp)}</div>
+        </article>`;
+    }
+
+    function renderBarcodes(items) {
+      items.forEach((p, idx) => {
+        const el = document.getElementById("bc-" + idx);
+        if (!el || typeof JsBarcode === "undefined") return;
+        try {
+          JsBarcode(el, p.barcode, {
+            format: "CODE128",
+            width: 1.35,
+            height: 42,
+            displayValue: false,
+            margin: 0,
+            background: "#ffffff",
+            lineColor: "#000000",
+          });
+        } catch (err) {
+          console.warn("Barcode failed for", p.barcode, err);
+        }
+      });
+    }
+
+    (async () => {
+      const params = new URLSearchParams(location.search);
+      const article = params.get("article") || "";
+      const colour = params.get("colour") || "";
+      const size = params.get("size") || "";
+      const copies = Math.max(1, Math.min(50, parseInt(params.get("copies") || "1", 10) || 1));
+
+      if (!article) {
+        document.getElementById("sheets").innerHTML =
+          '<p class="empty">Select article (and optional colour/size) from Tools → Print barcode labels.</p>';
+        document.getElementById("countMeta").textContent = "No selection";
+        return;
+      }
+
+      const qs = new URLSearchParams();
+      qs.set("article", article);
+      if (colour) qs.set("colour", colour);
+      if (size) qs.set("size", size);
+
+      try {
+        const res = await fetch("/api/labels?" + qs.toString());
+        const data = await res.json();
+        if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Failed to load labels");
+
+        // Expand copies per SKU
+        let items = [];
+        data.items.forEach((p) => {
+          for (let i = 0; i < copies; i++) items.push(p);
+        });
+
+        const filterBits = [data.article || article];
+        if (colour) filterBits.push(colour);
+        if (size) filterBits.push("Size " + size);
+        if (copies > 1) filterBits.push(copies + "× each");
+        document.getElementById("countMeta").textContent =
+          items.length + " labels · " + filterBits.join(" · ");
+
+        if (!items.length) {
+          document.getElementById("sheets").innerHTML = '<p class="empty">No matching SKUs.</p>';
+          return;
+        }
+
+        const pages = chunk(items, LABELS_PER_PAGE);
+        let globalIdx = 0;
+        const sheetsHtml = pages
+          .map((pageItems) => {
+            const cells = pageItems
+              .map((p) => {
+                const html = labelHtml(p, globalIdx);
+                globalIdx += 1;
+                return html;
+              })
+              .join("");
+            return `<section class="a4-page">${cells}</section>`;
+          })
+          .join("");
+
+        document.getElementById("sheets").innerHTML = sheetsHtml;
+        // Render barcodes after DOM is ready
+        requestAnimationFrame(() => renderBarcodes(items));
+      } catch (e) {
+        document.getElementById("sheets").innerHTML =
+          '<p class="empty">' + escapeHtml(e.message || "Could not load labels") + "</p>";
+        document.getElementById("countMeta").textContent = "Error";
+      }
+    })();
+  </script>
+</body>
+</html>
